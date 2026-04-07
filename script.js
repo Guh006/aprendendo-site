@@ -1,208 +1,432 @@
-var currentUser = null;
-var users = [
-    { username: "admin", password: "admin123", canAccessMenu: true, manageUsers: true },
-    { username: "guh", password: "1234", canAccessMenu: true, manageUsers: false }
-];
+﻿"use strict";
 
-var loginPanel = document.getElementById("loginPanel");
-var mainPanel = document.getElementById("mainPanel");
-var loginUser = document.getElementById("loginUser");
-var loginPassword = document.getElementById("loginPassword");
-var loginStatus = document.getElementById("loginStatus");
-var logoutBtn = document.getElementById("logoutBtn");
-var titulo = document.getElementById("titulo");
-var descricao = document.getElementById("descricao");
-var menu = document.getElementById("menu");
-var menuToggle = document.getElementById("menuToggle");
-var menuContent = document.getElementById("menuContent");
-var adminPanel = document.getElementById("adminPanel");
-var newUserLogin = document.getElementById("newUserLogin");
-var newUserPassword = document.getElementById("newUserPassword");
-var newUserMenuAccess = document.getElementById("newUserMenuAccess");
-var newUserManageUsers = document.getElementById("newUserManageUsers");
-var addUserButton = document.getElementById("addUserButton");
-var adminStatus = document.getElementById("adminStatus");
-var userList = document.getElementById("userList");
+const AUTH_STATE_KEY = "aprendendoAuth";
+const API_BASE = "";
+
+const menuSections = {
+    inicio: {
+        title: "Início",
+        icon: "fas fa-home",
+        description: "Bem-vindo ao seu painel. Use o menu para navegar entre as seções e explorar as informações.",
+    },
+    sobre: {
+        title: "Sobre",
+        icon: "fas fa-info-circle",
+        description: "Este projeto demonstra login protegido e um painel administrativo simples, usando um backend seguro para persistência.",
+    },
+    servicos: {
+        title: "Serviços",
+        icon: "fas fa-cogs",
+        description: "Oferecemos uma interface moderna e intuitiva com recursos como controle de acesso e gerenciamento de usuários.",
+    },
+    projetos: {
+        title: "Projetos",
+        icon: "fas fa-project-diagram",
+        description: "Veja exemplos de ideias que podem ser criadas com HTML, CSS e JavaScript, todas fáceis de ampliar e manter.",
+    },
+    contato: {
+        title: "Contato",
+        icon: "fas fa-envelope",
+        description: "Entre em contato pelo Instagram ou WhatsApp para receber suporte e continuar desenvolvendo seu projeto.",
+        extra: [
+            { icon: "fab fa-instagram", label: "Instagram", value: "@guh._mello", href: "https://instagram.com/guh._mello" },
+            { icon: "fab fa-whatsapp", label: "WhatsApp", value: "+55 44 99891-0963", href: "https://wa.me/5544998910963" }
+        ]
+    }
+};
+
+const state = {
+    users: [],
+    authState: null
+};
+
+const elements = {
+    loginPanel: document.getElementById("loginPanel"),
+    mainPanel: document.getElementById("mainPanel"),
+    loginUser: document.getElementById("loginUser"),
+    loginPassword: document.getElementById("loginPassword"),
+    loginStatus: document.getElementById("loginStatus"),
+    logoutBtn: document.getElementById("logoutBtn"),
+    titulo: document.getElementById("titulo"),
+    descricao: document.getElementById("descricao"),
+    menu: document.getElementById("menu"),
+    menuToggle: document.getElementById("menuToggle"),
+    menuContent: document.getElementById("menuContent"),
+    adminPanel: document.getElementById("adminPanel"),
+    newUserLogin: document.getElementById("newUserLogin"),
+    newUserPassword: document.getElementById("newUserPassword"),
+    newUserMenuAccess: document.getElementById("newUserMenuAccess"),
+    newUserManageUsers: document.getElementById("newUserManageUsers"),
+    addUserButton: document.getElementById("addUserButton"),
+    adminStatus: document.getElementById("adminStatus"),
+    userList: document.getElementById("userList"),
+    loginButton: document.getElementById("loginButton")
+};
+
+const api = {
+    async request(path, options = {}) {
+        const headers = { "Content-Type": "application/json" };
+        const token = state.authState?.token;
+        if (token) {
+            headers.Authorization = `Bearer ${token}`;
+        }
+
+        const response = await fetch(`${API_BASE}${path}`, {
+            headers,
+            ...options
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(errorData.error || "Erro ao conectar com o servidor.");
+        }
+
+        return response.json();
+    },
+
+    getUsers() {
+        return this.request("/api/users");
+    },
+
+    login(username, password) {
+        return this.request("/api/login", {
+            method: "POST",
+            body: JSON.stringify({ username, password })
+        });
+    },
+
+    createUser(user) {
+        return this.request("/api/users", {
+            method: "POST",
+            body: JSON.stringify(user)
+        });
+    },
+
+    updateUser(username, payload) {
+        return this.request(`/api/users/${encodeURIComponent(username)}`, {
+            method: "PUT",
+            body: JSON.stringify(payload)
+        });
+    },
+
+    deleteUser(username) {
+        return this.request(`/api/users/${encodeURIComponent(username)}`, {
+            method: "DELETE"
+        });
+    }
+};
+
+function showMessage(element, message, type = "neutral") {
+    element.textContent = message;
+    if (!message) {
+        return;
+    }
+
+    switch (type) {
+        case "success":
+            element.style.color = "#2f7a31";
+            break;
+        case "error":
+            element.style.color = "#d23c3c";
+            break;
+        default:
+            element.style.color = "#3d5486";
+            break;
+    }
+}
+
+function saveAuthState(authState) {
+    if (!authState) {
+        localStorage.removeItem(AUTH_STATE_KEY);
+        return;
+    }
+    localStorage.setItem(AUTH_STATE_KEY, JSON.stringify(authState));
+}
+
+function loadAuthState() {
+    try {
+        const stored = localStorage.getItem(AUTH_STATE_KEY);
+        return stored ? JSON.parse(stored) : null;
+    } catch {
+        return null;
+    }
+}
+
+function getCurrentUser() {
+    return state.authState?.user || null;
+}
+
+async function initializeApp() {
+    state.authState = loadAuthState();
+    if (getCurrentUser()?.manageUsers) {
+        await loadUsers();
+    }
+    elements.loginUser.focus();
+    updateUIForUser();
+}
+
+async function loadUsers() {
+    try {
+        state.users = await api.getUsers();
+    } catch (error) {
+        state.users = [];
+        showMessage(elements.adminStatus, error.message, "error");
+    }
+    renderUserList();
+}
 
 function renderUserList() {
-    userList.innerHTML = users
-        .map(function (user, index) {
-            var label = user.manageUsers ? "Admin" : "Usuário";
-            var menuAccess = user.canAccessMenu ? "Sim" : "Não";
-            return "<div class='user-card'>" +
-                "<div><strong>" + user.username + "</strong><p>Menu: " + menuAccess + " • " + label + "</p></div>" +
-                "<div class='user-actions'>" +
-                "<button class='edit-btn' data-index='" + index + "'><i class='fas fa-edit'></i> Editar</button>" +
-                "<button class='delete-btn' data-index='" + index + "'><i class='fas fa-trash'></i> Remover</button>" +
-                "</div>" +
-                "</div>";
+    if (!state.users.length) {
+        elements.userList.innerHTML = "";
+        return;
+    }
+
+    elements.userList.innerHTML = state.users
+        .map((user, index) => {
+            const roleLabel = user.manageUsers ? "Administrador" : "Usuário";
+            return `
+                <div class="user-card">
+                    <div>
+                        <strong>${user.username}</strong>
+                        <p>${roleLabel} • Acesso ao menu: ${user.canAccessMenu ? "Sim" : "Não"}</p>
+                    </div>
+                    <div class="user-actions">
+                        <button class="edit-btn" data-index="${index}"><i class="fas fa-edit"></i> Editar</button>
+                        <button class="delete-btn" data-index="${index}"><i class="fas fa-trash"></i> Remover</button>
+                    </div>
+                </div>
+            `;
         })
         .join("");
 }
 
 function updateUIForUser() {
-    menuContent.style.display = "none";
-    if (!currentUser) {
-        loginPanel.style.display = "block";
-        mainPanel.style.display = "none";
-        fetchLoginFocus();
+    const currentUser = getCurrentUser();
+    const hasUser = Boolean(currentUser);
+
+    elements.loginPanel.style.display = hasUser ? "none" : "block";
+    elements.mainPanel.style.display = hasUser ? "block" : "none";
+    elements.menuContent.style.display = "none";
+    elements.menu.classList.remove("menu-open");
+    elements.menuToggle.setAttribute("aria-expanded", false);
+    elements.menu.setAttribute("aria-hidden", true);
+    elements.menuToggle.innerHTML = "<i class='fas fa-bars'></i> Menu";
+
+    if (!hasUser) {
+        elements.loginUser.focus();
+        showMessage(elements.loginStatus, "", "neutral");
+        showMessage(elements.adminStatus, "", "neutral");
         return;
     }
 
-    loginPanel.style.display = "none";
-    mainPanel.style.display = "block";
-    titulo.innerHTML = "<i class='fas fa-user-circle'></i> Bem-vindo, " + currentUser.username + "!";
-    descricao.textContent = currentUser.canAccessMenu ? "Abra o menu para navegar pelas opções." : "Você não tem permissão para acessar o menu.";
-    menuToggle.style.display = currentUser.canAccessMenu ? "inline-flex" : "none";
-    adminPanel.style.display = currentUser.manageUsers ? "block" : "none";
-    if (currentUser.manageUsers) {
-        renderUserList();
-    }
+    elements.titulo.innerHTML = `<i class='fas fa-user-circle'></i> Bem-vindo, ${currentUser.username}!`;
+    elements.descricao.textContent = currentUser.canAccessMenu
+        ? "Escolha uma das opções do menu para navegar no painel."
+        : "Você não tem permissão para ver o menu. Use o painel de administração se tiver acesso.";
+    elements.menuToggle.style.display = currentUser.canAccessMenu ? "inline-flex" : "none";
+    elements.adminPanel.style.display = currentUser.manageUsers ? "block" : "none";
 }
 
-function fetchLoginFocus() {
-    loginUser.focus();
-}
+async function login() {
+    const username = elements.loginUser.value.trim();
+    const password = elements.loginPassword.value.trim();
 
-function login() {
-    var username = loginUser.value.trim();
-    var password = loginPassword.value.trim();
-    var matchingUser = users.find(function (user) {
-        return user.username === username && user.password === password;
-    });
-
-    if (!matchingUser) {
-        loginStatus.textContent = "Usuário ou senha incorretos.";
-        loginStatus.style.color = "#d23c3c";
+    if (!username || !password) {
+        showMessage(elements.loginStatus, "Informe usuário e senha para continuar.", "error");
         return;
     }
 
-    currentUser = matchingUser;
-    loginStatus.textContent = "";
-    loginUser.value = "";
-    loginPassword.value = "";
-    updateUIForUser();
+    try {
+        const response = await api.login(username, password);
+        state.authState = { user: response.user, token: response.token };
+        saveAuthState(state.authState);
+        elements.loginUser.value = "";
+        elements.loginPassword.value = "";
+        showMessage(elements.loginStatus, "", "neutral");
+
+        if (response.user.manageUsers) {
+            await loadUsers();
+        } else {
+            state.users = [];
+            renderUserList();
+        }
+
+        updateUIForUser();
+    } catch (error) {
+        showMessage(elements.loginStatus, error.message, "error");
+    }
 }
 
 function logout() {
-    currentUser = null;
-    menu.classList.remove("menu-open");
-    menuToggle.setAttribute("aria-expanded", false);
-    menu.setAttribute("aria-hidden", true);
-    menuToggle.innerHTML = "<i class='fas fa-bars'></i> Menu";
-    loginStatus.textContent = "";
-    adminStatus.textContent = "";
-    loginUser.value = "";
-    loginPassword.value = "";
+    state.authState = null;
+    saveAuthState(null);
+    elements.menu.classList.remove("menu-open");
+    elements.menuToggle.setAttribute("aria-expanded", false);
+    elements.menu.setAttribute("aria-hidden", true);
+    elements.menuToggle.innerHTML = "<i class='fas fa-bars'></i> Menu";
+    elements.loginUser.value = "";
+    elements.loginPassword.value = "";
+    showMessage(elements.loginStatus, "", "neutral");
+    showMessage(elements.adminStatus, "", "neutral");
+    state.users = [];
+    renderUserList();
     updateUIForUser();
 }
 
-function addUser() {
-    var username = newUserLogin.value.trim();
-    var password = newUserPassword.value.trim();
-    var canAccessMenu = newUserMenuAccess.checked;
-    var manageUsers = newUserManageUsers.checked;
+async function addUser() {
+    const username = elements.newUserLogin.value.trim();
+    const password = elements.newUserPassword.value.trim();
+    const canAccessMenu = elements.newUserMenuAccess.checked;
+    const manageUsers = elements.newUserManageUsers.checked;
 
     if (!username || !password) {
-        adminStatus.textContent = "Informe usuário e senha para criar a conta.";
-        adminStatus.style.color = "#d23c3c";
+        showMessage(elements.adminStatus, "Informe usuário e senha para criar a conta.", "error");
         return;
     }
 
-    if (users.some(function (user) { return user.username === username; })) {
-        adminStatus.textContent = "Este usuário já existe.";
-        adminStatus.style.color = "#d23c3c";
+    try {
+        await api.createUser({ username, password, canAccessMenu, manageUsers });
+        elements.newUserLogin.value = "";
+        elements.newUserPassword.value = "";
+        elements.newUserMenuAccess.checked = true;
+        elements.newUserManageUsers.checked = false;
+        showMessage(elements.adminStatus, "Usuário criado com sucesso.", "success");
+        await loadUsers();
+    } catch (error) {
+        showMessage(elements.adminStatus, error.message, "error");
+    }
+}
+
+async function editUser(index) {
+    const user = state.users[index];
+    if (!user) {
         return;
     }
 
-    users.push({ username: username, password: password, canAccessMenu: canAccessMenu, manageUsers: manageUsers });
-    newUserLogin.value = "";
-    newUserPassword.value = "";
-    newUserMenuAccess.checked = true;
-    newUserManageUsers.checked = false;
-    adminStatus.textContent = "Usuário adicionado com sucesso.";
-    adminStatus.style.color = "#2f7a31";
-    renderUserList();
-}
+    const newPassword = prompt(`Altere a senha de ${user.username} (deixe em branco para manter):`, "");
+    const canAccessMenu = confirm(`Permitir acesso ao menu para ${user.username}?\nAtual: ${user.canAccessMenu ? "Sim" : "Não"}`);
+    const manageUsers = confirm(`Permitir gerenciar usuários para ${user.username}?\nAtual: ${user.manageUsers ? "Sim" : "Não"}`);
 
-function editUser(index) {
-    var user = users[index];
-    var newMenuAccess = confirm("Permitir acesso ao menu para " + user.username + "? (Atualmente: " + (user.canAccessMenu ? "Sim" : "Não") + ")");
-    var newManageUsers = confirm("Permitir gerenciar usuários para " + user.username + "? (Atualmente: " + (user.manageUsers ? "Sim" : "Não") + ")");
-
-    user.canAccessMenu = newMenuAccess;
-    user.manageUsers = newManageUsers;
-    adminStatus.textContent = "Permissões de " + user.username + " atualizadas.";
-    adminStatus.style.color = "#2f7a31";
-    renderUserList();
-}
-
-function deleteUser(index) {
-    var user = users[index];
-    if (confirm("Tem certeza que deseja remover o usuário " + user.username + "?")) {
-        users.splice(index, 1);
-        adminStatus.textContent = "Usuário " + user.username + " removido.";
-        adminStatus.style.color = "#d23c3c";
-        renderUserList();
+    try {
+        await api.updateUser(user.username, {
+            password: newPassword && newPassword.trim() ? newPassword.trim() : undefined,
+            canAccessMenu,
+            manageUsers
+        });
+        showMessage(elements.adminStatus, `Permissões de ${user.username} foram atualizadas.`, "success");
+        await loadUsers();
+        updateUIForUser();
+    } catch (error) {
+        showMessage(elements.adminStatus, error.message, "error");
     }
 }
 
-document.getElementById("loginButton").addEventListener("click", login);
-loginPassword.addEventListener("keydown", function (event) {
-    if (event.key === "Enter") {
-        login();
+async function deleteUser(index) {
+    const user = state.users[index];
+    if (!user) {
+        return;
     }
-});
-document.getElementById("loginUser").addEventListener("keydown", function (event) {
-    if (event.key === "Enter") {
-        login();
+
+    const confirmed = confirm(`Tem certeza que deseja remover ${user.username}?`);
+    if (!confirmed) {
+        return;
     }
-});
-logoutBtn.addEventListener("click", logout);
-addUserButton.addEventListener("click", addUser);
 
-menuToggle.addEventListener("click", function () {
-    var isOpen = menu.classList.toggle("menu-open");
-    menuToggle.setAttribute("aria-expanded", isOpen);
-    menu.setAttribute("aria-hidden", !isOpen);
-    menuToggle.innerHTML = isOpen ? "<i class='fas fa-times'></i> Fechar menu" : "<i class='fas fa-bars'></i> Menu";
-});
+    try {
+        await api.deleteUser(user.username);
+        showMessage(elements.adminStatus, `Usuário ${user.username} removido.`, "error");
+        await loadUsers();
+    } catch (error) {
+        showMessage(elements.adminStatus, error.message, "error");
+    }
+}
 
-document.querySelectorAll(".menu-item").forEach(function (item) {
-    item.addEventListener("click", function () {
-        menu.classList.remove("menu-open");
-        menuToggle.setAttribute("aria-expanded", false);
-        menu.setAttribute("aria-hidden", true);
-        menuToggle.innerHTML = "<i class='fas fa-bars'></i> Menu";
+function toggleMenu() {
+    const isOpen = elements.menu.classList.toggle("menu-open");
+    elements.menuToggle.setAttribute("aria-expanded", isOpen);
+    elements.menu.setAttribute("aria-hidden", !isOpen);
+    elements.menuToggle.innerHTML = isOpen
+        ? "<i class='fas fa-times'></i> Fechar menu"
+        : "<i class='fas fa-bars'></i> Menu";
+}
 
-        var section = item.dataset.section;
-        if (section === "inicio") {
-            menuContent.innerHTML = "<h2><i class='fas fa-home'></i> Início</h2><p>Aqui está o começo da sua jornada. Seja bem-vindo ao site interativo!</p>";
-        } else if (section === "sobre") {
-            menuContent.innerHTML = "<h2><i class='fas fa-info-circle'></i> Sobre</h2><p>Eu criei este login para proteger o menu e mostrar permissões por usuário.</p>";
-        } else if (section === "servicos") {
-            menuContent.innerHTML = "<h2><i class='fas fa-cogs'></i> Serviços</h2><p>Design moderno, interação rápida e experiência personalizada para quem visita o site.</p>";
-        } else if (section === "projetos") {
-            menuContent.innerHTML = "<h2><i class='fas fa-project-diagram'></i> Projetos</h2><p>Veja ideias, animações e páginas criativas que podem ser feitas com HTML, CSS e JavaScript.</p>";
-        } else if (section === "contato") {
-            menuContent.innerHTML = "<h2><i class='fas fa-envelope'></i> Contato</h2><p>Escolha uma forma de entrar em contato comigo:</p><ul class='contact-list'><li><i class='fab fa-instagram'></i> Instagram: <a href='https://instagram.com/guh._mello' target='_blank'>@guh._mello</a></li><li><i class='fab fa-whatsapp'></i> WhatsApp: <a href='https://wa.me/5544998910963' target='_blank'>+55 44 99891-0963</a></li></ul>";
-        }
-        menuContent.style.display = "block";
+function showSection(sectionId) {
+    const section = menuSections[sectionId];
+    if (!section) {
+        return;
+    }
+
+    const extraContent = section.extra
+        ? `<div class="contact-group">
+                ${section.extra
+                    .map(item => `<a href="${item.href}" target="_blank"><i class="${item.icon}"></i> ${item.label}: ${item.value}</a>`)
+                    .join("")}
+           </div>`
+        : "";
+
+    elements.menuContent.innerHTML = `
+        <div class="menu-panel">
+            <h2><i class="${section.icon}"></i> ${section.title}</h2>
+            <p>${section.description}</p>
+            ${extraContent}
+        </div>
+    `;
+    elements.menuContent.style.display = "block";
+}
+
+function handleMenuClick(event) {
+    const item = event.target.closest(".menu-item");
+    if (!item) {
+        return;
+    }
+
+    const section = item.dataset.section;
+    if (!section) {
+        return;
+    }
+
+    elements.menu.classList.remove("menu-open");
+    elements.menuToggle.setAttribute("aria-expanded", false);
+    elements.menu.setAttribute("aria-hidden", true);
+    elements.menuToggle.innerHTML = "<i class='fas fa-bars'></i> Menu";
+    showSection(section);
+}
+
+function bindEvents() {
+    elements.loginButton.addEventListener("click", login);
+
+    [elements.loginUser, elements.loginPassword].forEach(input => {
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                login();
+            }
+        });
     });
-});
 
-// Event delegation for edit and delete buttons
-userList.addEventListener("click", function (event) {
-    if (event.target.classList.contains("edit-btn") || event.target.closest(".edit-btn")) {
-        var index = event.target.dataset.index || event.target.closest(".edit-btn").dataset.index;
-        editUser(parseInt(index));
-    } else if (event.target.classList.contains("delete-btn") || event.target.closest(".delete-btn")) {
-        var index = event.target.dataset.index || event.target.closest(".delete-btn").dataset.index;
-        deleteUser(parseInt(index));
-    }
-});
+    elements.logoutBtn.addEventListener("click", logout);
+    elements.addUserButton.addEventListener("click", addUser);
+    elements.menuToggle.addEventListener("click", toggleMenu);
+    elements.menu.addEventListener("click", handleMenuClick);
 
-window.addEventListener("DOMContentLoaded", function () {
-    updateUIForUser();
-    fetchLoginFocus();
+    elements.userList.addEventListener("click", event => {
+        const button = event.target.closest("button");
+        if (!button) {
+            return;
+        }
+
+        const index = Number(button.dataset.index);
+        if (button.classList.contains("edit-btn")) {
+            editUser(index);
+            return;
+        }
+
+        if (button.classList.contains("delete-btn")) {
+            deleteUser(index);
+        }
+    });
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+    await initializeApp();
+    bindEvents();
 });

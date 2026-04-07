@@ -1,0 +1,36 @@
+# Arquivos temporários
+*.tmp
+*.temp
+temp.html
+
+# Logs
+*.log
+
+# Diretórios de sistema
+.DS_Store
+
+# Ambiente
+.env
+.env.local
+.env.production
+
+# Node modules
+node_modules/
+
+# Arquivos locais
+users.json
+Thumbs.db
+
+# Node modules (se usar no futuro)
+node_modules/
+
+# Configuração local do Vercel
+.vercel/
+
+# Variáveis de ambiente locais
+.env
+.env.local
+
+# Arquivos de IDE
+.vscode/
+.idea/
