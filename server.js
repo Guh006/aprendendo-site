@@ -414,6 +414,11 @@ app.delete("/api/users/:username", verifyToken, async (req, res) => {
   }
 });
 
+// Rota catch-all para servir o index.html (SPA)
+app.get("*", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
 async function startServer() {
   try {
     await ensureInitialAdmin();
